@@ -34,7 +34,7 @@ gloo-net = "0.8"
 gloo-timers = { version = "0.4", features = ["futures"] }
 googletest = "0.14"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
-libsqlite3-sys = { version = "0.40", features = ["bundled"] }
+libsqlite3-sys = { version = "0.41", features = ["bundled"] }
 log = "0.4"
 nix = { version = "0.32.0", features = ["mount", "reboot", "fs"] }
 percent-encoding = "2.3.2"

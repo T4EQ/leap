@@ -194,7 +194,7 @@ dependencies = [
  "derive_more 0.99.20",
  "futures-util",
  "static-files 0.2.5",
- "static-files 0.3.1",
+ "static-files 0.3.5",
 ]
 
 [[package]]
@@ -2698,7 +2698,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "static-files 0.3.1",
+ "static-files 0.3.5",
  "temp-env",
  "tempfile",
  "thiserror 2.0.21",
@@ -4051,9 +4051,9 @@ dependencies = [
 
 [[package]]
 name = "static-files"
-version = "0.3.1"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "493af46ab6e8d5409eb02ced7af4bbc97643de491df7b4afcd1cd8fdcc91dc82"
+checksum = "cc366519c5d8e85176ec6a8d83f2984095d91972fe2de374fc74ea370dc9e364"
 dependencies = [
  "change-detection",
  "mime_guess",

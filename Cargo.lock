@@ -186,15 +186,15 @@ dependencies = [
 
 [[package]]
 name = "actix-web-static-files"
-version = "4.1.1"
+version = "4.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cee3d0d4bd7bdf1a50c7c2274f0e6ac89f538ae9e9aa320b15cb6fc19108e8"
+checksum = "c446d1cbca124b7b88aa04dcfce94630072d492102689b4f67f7fd3bf3f27e8a"
 dependencies = [
  "actix-web",
  "derive_more 0.99.20",
  "futures-util",
  "static-files 0.2.5",
- "static-files 0.3.1",
+ "static-files 0.3.5",
 ]
 
 [[package]]
@@ -1562,7 +1562,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2698,7 +2698,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "static-files 0.3.1",
+ "static-files 0.3.5",
  "temp-env",
  "tempfile",
  "thiserror 2.0.21",
@@ -3373,7 +3373,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3635,7 +3635,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3692,7 +3692,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4051,9 +4051,9 @@ dependencies = [
 
 [[package]]
 name = "static-files"
-version = "0.3.1"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "493af46ab6e8d5409eb02ced7af4bbc97643de491df7b4afcd1cd8fdcc91dc82"
+checksum = "cc366519c5d8e85176ec6a8d83f2984095d91972fe2de374fc74ea370dc9e364"
 dependencies = [
  "change-detection",
  "mime_guess",
@@ -4164,7 +4164,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4841,7 +4841,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

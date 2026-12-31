@@ -9,6 +9,7 @@
 //! 4. **Completion**: Triggering a system reboot and saving the provisioning record.
 //!
 //! ### Type-safe API
+//!
 //! The [`Provision`] struct uses the type-state pattern to enforce the provisioning sequence
 //! at compile time. Each step transitions the machine to a new state.
 //!
@@ -29,9 +30,11 @@
 //! ```
 //!
 //! ### Dynamic API
+//!
 //! For cases where the state is not known at compile time (e.g., when handling a provisioning
 //! process that might have been interrupted), the [`DynProvision`] struct provides a
-//! dynamic representation of the state machine.
+//! dynamic representation of the state machine, that relies on the static version to enforce
+//! the right transitions.
 //!
 //! ```rust,no_run
 //! # async fn provision_flow() -> anyhow::Result<()> {
@@ -183,7 +186,7 @@ impl Provision<LeapConfigStep> {
     /// Saves the LEAP configuration to disk after validation.
     pub async fn configure_leap(
         self,
-        config: &leap_api::provision::config::post::LeapConfig,
+        config: &leap_api::types::LeapConfig,
     ) -> Result<Provision<CompleteStep>, (anyhow::Error, Provision<LeapConfigStep>)> {
         match cfg::provision_configuration(config).await {
             Ok(configuration) => Ok(Provision {
@@ -200,19 +203,28 @@ impl Provision<LeapConfigStep> {
 
 impl Provision<CompleteStep> {
     /// Completes the provisioning process, triggering a reboot.
-    pub async fn finish(self) -> anyhow::Result<!> {
-        // Save a record of the provisioning process
-        tokio::fs::write(PROVISION_FILE_PATH, &serde_json::to_vec(&self.inner)?).await?;
+    pub async fn finish(self) -> Result<!, (anyhow::Error, Provision<CompleteStep>)> {
+        let body = async || -> anyhow::Result<!> {
+            // Save a record of the provisioning process
+            tokio::fs::write(PROVISION_FILE_PATH, &serde_json::to_vec(&self.inner)?).await?;
 
-        // Try to guarantee that outstandring writes are completed and flushed to disk. Note that
-        // posix specifies that `sync` schedules the writes, but does not wait for them. Linux
-        // manpages, however, suggest that the I/O is done synchronously. Two syncs are kept just
-        // to be on the safe side.
-        nix::unistd::sync();
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        nix::unistd::sync();
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        nix::sys::reboot::reboot(nix::sys::reboot::RebootMode::RB_AUTOBOOT)?;
+            // Try to guarantee that outstandring writes are completed and flushed to disk. Note that
+            // posix specifies that `sync` schedules the writes, but does not wait for them. Linux
+            // manpages, however, suggest that the I/O is done synchronously. Two syncs are kept just
+            // to be on the safe side.
+            nix::unistd::sync();
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            nix::unistd::sync();
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            nix::sys::reboot::reboot(nix::sys::reboot::RebootMode::RB_AUTOBOOT)?;
+        }();
+
+        match body.await {
+            Ok(_) => {
+                unreachable!();
+            }
+            Err(e) => Err((e, self)),
+        }
     }
 }
 
@@ -336,7 +348,7 @@ impl DynProvision {
     /// configuration state.
     pub async fn configure_leap(
         &mut self,
-        config: &leap_api::provision::config::post::LeapConfig,
+        config: &leap_api::types::LeapConfig,
     ) -> anyhow::Result<()> {
         match self.0.take() {
             Some(DynProvisionImpl::LeapConfig(p)) => {
@@ -357,7 +369,9 @@ impl DynProvision {
     pub async fn finish(&mut self) -> anyhow::Result<()> {
         match self.0.take() {
             Some(DynProvisionImpl::Complete(p)) => {
-                p.finish().await?;
+                let Err((err, step)) = p.finish().await;
+                self.0.replace(DynProvisionImpl::from(step));
+                Err(err)
             }
             Some(v) => {
                 self.0.replace(v);

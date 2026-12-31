@@ -53,7 +53,12 @@ use tokio::sync::mpsc;
 use tracing_bunyan_formatter::{BunyanFormattingLayer, JsonStorageLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use std::{io::stdout, net::TcpListener, path::Path, sync::Arc};
+use std::{
+    io::stdout,
+    net::TcpListener,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use cfg::LeapConfig;
 
@@ -109,7 +114,18 @@ pub async fn init_logging(logfile: Option<&Path>, debug: bool) {
 
 #[cfg(feature = "provision")]
 pub async fn run_provisioning(listener: TcpListener) -> anyhow::Result<()> {
-    let app_data = web::Data::new(tokio::sync::Mutex::new(api::ProvisionApiData::new().await?));
+    const CAPACITY: usize = 16;
+    let provision_sm = provision::DynProvision::new().await?;
+    let shared_state = Arc::new(Mutex::new(api::ProvisionSharedState::new()));
+    let (tx, rx) = mpsc::channel(CAPACITY);
+
+    let provision_task = tokio::spawn(api::provision_task(
+        provision_sm,
+        Arc::clone(&shared_state),
+        rx,
+    ));
+
+    let app_data = web::Data::new(api::ProvisionApiData::new(Arc::clone(&shared_state), tx).await?);
     let server = HttpServer::new(move || {
         App::new()
             .app_data(app_data.clone())
@@ -120,7 +136,11 @@ pub async fn run_provisioning(listener: TcpListener) -> anyhow::Result<()> {
     .listen(listener)?
     .run();
 
-    Ok(server.await?)
+    let run_server = async move || -> anyhow::Result<()> { Ok(server.await?) }();
+    let join_provision_task = async move || -> anyhow::Result<()> { Ok(provision_task.await?) }();
+
+    tokio::try_join!(run_server, join_provision_task)?;
+    Ok(())
 }
 
 pub async fn run_app(listener: TcpListener, config: LeapConfig) -> anyhow::Result<()> {

@@ -13,7 +13,7 @@ mod user;
 pub use user::ApiData;
 
 #[cfg(feature = "provision")]
-pub use provision::ProvisionApiData;
+pub use provision::{ProvisionApiData, ProvisionSharedState, provision_task};
 
 /// Returns the current build information.
 ///
@@ -55,6 +55,9 @@ pub fn register_provisioning_handlers(app: &mut web::ServiceConfig) {
             .service(provision::format_storage)
             .service(provision::set_configuration)
             .service(provision::complete_provisioning)
+            .service(provision::query_operation)
+            .service(provision::all_operations)
+            .service(provision::current_operation)
             .service(provision::status),
     );
 }

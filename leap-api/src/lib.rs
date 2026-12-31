@@ -61,41 +61,125 @@ pub mod api {
 }
 
 pub mod provision {
-    pub mod network {
-        pub mod post {
-            pub use crate::types::{NetworkConfig, NetworkConfigResult};
+    pub mod operation {
+        pub mod get {
+            pub use crate::types::OperationResponse;
 
-            /// The request to the `POST` `provision/network` endpoint
-            pub type Request = NetworkConfig;
+            /// The request to the `GET` `provision/operation` endpoint
+            pub type Request = ();
 
-            /// The response to the `POST` `provision/network` request
-            pub type Response = NetworkConfigResult;
+            /// The response to the `GET` `provision/operation` request
+            pub type Response = OperationResponse;
         }
-    }
 
-    pub mod storage {
-        pub mod devices {
+        pub mod all {
             pub mod get {
-                pub use crate::types::BlockDevice;
+                pub use crate::types::AllOperationsResponse;
 
-                /// The request to the `GET` `provision/storage/devices` endpoint
+                /// The request to the `GET` `provision/operation/all` endpoint
                 pub type Request = ();
 
-                /// The response to the `GET` `provision/storage/devices` endpoint
-                pub type Response = Vec<BlockDevice>;
+                /// The response to the `GET` `provision/operation/all` request
+                pub type Response = AllOperationsResponse;
             }
         }
-    }
 
-    pub mod config {
-        pub mod post {
-            pub use crate::types::{LeapConfig, LeapConfigResult};
+        pub mod current {
+            pub mod get {
+                pub use crate::types::OperationResponse;
 
-            /// The request to the `POST` `provision/config` endpoint
-            pub type Request = LeapConfig;
+                /// The request to the `GET` `provision/operation/current` endpoint
+                pub type Request = ();
 
-            /// The response to the `POST` `provision/config` request
-            pub type Response = LeapConfigResult;
+                /// The response to the `GET` `provision/operation/current` request
+                pub type Response = OperationResponse;
+            }
+        }
+
+        pub mod network {
+            pub mod configure {
+                pub mod post {
+                    pub use crate::types::{NetworkConfig, OperationResponse};
+
+                    /// The request to the `POST` `provision/operation/network/configure` endpoint
+                    pub type Request = NetworkConfig;
+
+                    /// The response to the `POST` `provision/operation/network/configure` request
+                    pub type Response = OperationResponse;
+
+                    /// The typed information returned by the operation upon successful
+                    /// completion.
+                    pub type OperationResult = ();
+                }
+            }
+        }
+
+        pub mod storage {
+            pub mod query_devices {
+                pub mod post {
+                    pub use crate::types::{BlockDevice, OperationResponse};
+
+                    /// The request to the `POST` `provision/operation/storage/query_devices` endpoint
+                    pub type Request = ();
+
+                    /// The response to the `POST` `provision/operation/storage/query_devices` endpoint
+                    pub type Response = OperationResponse;
+
+                    /// The typed information returned by the operation upon successful
+                    /// completion.
+                    pub type OperationResult = Vec<BlockDevice>;
+                }
+            }
+
+            pub mod configure {
+                pub mod post {
+                    pub use crate::types::{BlockDeviceSpec, OperationResponse};
+
+                    /// The request to the `POST` `provision/operation/storage/configure` endpoint
+                    pub type Request = BlockDeviceSpec;
+
+                    /// The response to the `POST` `provision/operation/storage/configure` endpoint
+                    pub type Response = OperationResponse;
+
+                    /// The typed information returned by the operation upon successful
+                    /// completion.
+                    pub type OperationResult = ();
+                }
+            }
+        }
+
+        pub mod leap {
+            pub mod configure {
+                pub mod post {
+                    pub use crate::types::{LeapConfig, OperationResponse};
+
+                    /// The request to the `POST` `provision/operation/leap/configure` endpoint
+                    pub type Request = LeapConfig;
+
+                    /// The response to the `POST` `provision/operation/leap/configure` request
+                    pub type Response = OperationResponse;
+
+                    /// The typed information returned by the operation upon successful
+                    /// completion.
+                    pub type OperationResult = ();
+                }
+            }
+        }
+
+        pub mod finish {
+            pub mod post {
+                pub use crate::types::OperationResponse;
+
+                /// The request to the `POST` `provision/operation/finish` endpoint
+                pub type Request = ();
+
+                /// The response to the `POST` `provision/operation/finish` request
+                pub type Response = OperationResponse;
+
+                /// The typed information returned by the operation upon successful
+                /// completion.
+                pub type OperationResult = ();
+            }
         }
     }
 

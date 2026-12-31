@@ -8,28 +8,53 @@
 //! - Completing the provisioning process.
 //! - Checking the current provisioning status.
 
-use std::path::PathBuf;
+mod operation;
+mod task;
+mod traits;
+
+use std::sync::{Arc, Mutex};
 
 use actix_web::{HttpResponse, Responder, get, post, web};
-use leap_api::provision::config::post::LeapConfig;
-use leap_api::provision::network::post::NetworkConfig;
-use leap_api::provision::storage::devices::get::BlockDevice;
-use leap_api::types::DeviceType;
+use leap_api::types::{
+    BlockDevice, BlockDeviceSpec, DeviceType, LeapConfig, NetworkConfig, OperationResponse,
+    ProvisionStatus,
+};
 use serde::Deserialize;
-use tokio::sync::Mutex;
+use tokio::sync::mpsc;
+
+use operation::{OperationMap, OperationState, RegistrationError};
+use task::{ProvisionJob, ProvisionJobParams};
+
+pub use task::provision_task;
+
+#[derive(Debug)]
+pub struct ProvisionSharedState {
+    pub operations: OperationMap,
+    pub status: ProvisionStatus,
+}
+
+impl ProvisionSharedState {
+    pub fn new() -> Self {
+        Self {
+            operations: OperationMap::new(),
+            status: ProvisionStatus::default(),
+        }
+    }
+}
 
 /// Shared resources used in provisioning HTTP handlers.
 #[derive(Debug)]
 pub struct ProvisionApiData {
-    /// The provisioning engine.
-    provision: crate::provision::DynProvision,
+    shared_state: Arc<Mutex<ProvisionSharedState>>,
+    tx: mpsc::Sender<ProvisionJob>,
 }
 
 impl ProvisionApiData {
-    pub async fn new() -> anyhow::Result<Self> {
-        Ok(Self {
-            provision: crate::provision::DynProvision::new().await?,
-        })
+    pub async fn new(
+        shared_state: Arc<Mutex<ProvisionSharedState>>,
+        tx: mpsc::Sender<ProvisionJob>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self { shared_state, tx })
     }
 }
 
@@ -52,100 +77,187 @@ impl From<crate::provision::BlockDevice> for BlockDevice {
     }
 }
 
-#[tracing::instrument(fields(request_id = %uuid::Uuid::new_v4()))]
+async fn submit_operation(
+    op_id: uuid::Uuid,
+    job_params: ProvisionJobParams,
+    provision_data: web::Data<ProvisionApiData>,
+) -> HttpResponse {
+    let Ok(serialized_params) = job_params.serialized_params() else {
+        return HttpResponse::BadRequest().finish();
+    };
+
+    let op: leap_api::types::Operation = {
+        let mut shared_state = provision_data.shared_state.lock().unwrap();
+        match shared_state.operations.register_op(
+            op_id,
+            job_params.operation_type(),
+            serialized_params,
+        ) {
+            Ok(op) => op.into(),
+            Err(RegistrationError::AlreadyRegistered(op)) => {
+                return if matches!(op.get_state(), OperationState::Completed { .. }) {
+                    HttpResponse::Ok().json(OperationResponse {
+                        op: Some(op.into()),
+                    })
+                } else {
+                    HttpResponse::Accepted().json(OperationResponse {
+                        op: Some(op.into()),
+                    })
+                };
+            }
+            Err(RegistrationError::ConflictingOperation(op)) => {
+                return HttpResponse::Conflict().json(OperationResponse {
+                    op: Some(op.into()),
+                });
+            }
+            Err(RegistrationError::ReachedMaxInFlight(op)) => {
+                return HttpResponse::Locked().json(OperationResponse {
+                    op: Some(op.into()),
+                });
+            }
+        }
+    };
+
+    provision_data
+        .tx
+        .send(ProvisionJob {
+            op_id,
+            params: job_params,
+        })
+        .await
+        .expect(
+            "Space in this queue is guaranteed by the number of inflight operations checked above",
+        );
+
+    HttpResponse::Accepted().json(OperationResponse { op: Some(op) })
+}
+
+#[derive(Clone, Deserialize)]
+struct OperationId {
+    op_id: uuid::Uuid,
+}
+
 /// Configures the network settings.
-#[post("network")]
+#[tracing::instrument(skip_all, fields(op_id = %op_id))]
+#[post("operation/network/configure")]
 async fn set_network_config(
-    provision_data: web::Data<Mutex<ProvisionApiData>>,
+    api_data: web::Data<ProvisionApiData>,
+    web::Query(OperationId { op_id }): web::Query<OperationId>,
     web::Json(network_config): web::Json<NetworkConfig>,
 ) -> impl Responder {
-    match provision_data.try_lock() {
-        Ok(mut lock) => match lock.provision.configure_network(&network_config).await {
-            Ok(()) => HttpResponse::Ok().body(""),
-            Err(err) => HttpResponse::InternalServerError().body(format!("{err}")),
-        },
-        Err(_) => HttpResponse::BadRequest().body("Another provisioning operation is ongoing"),
-    }
+    submit_operation(
+        op_id,
+        ProvisionJobParams::ConfigureNetwork { network_config },
+        api_data,
+    )
+    .await
 }
 
-#[tracing::instrument(fields(request_id = %uuid::Uuid::new_v4()))]
 /// Lists the available block devices.
-#[get("storage/devices")]
-async fn get_storage_devs(provision_data: web::Data<Mutex<ProvisionApiData>>) -> impl Responder {
-    match provision_data.try_lock() {
-        Ok(lock) => match lock.provision.list_blockdevs().await {
-            Ok(blockdevs) => {
-                let blockdevs: Vec<BlockDevice> = blockdevs.into_iter().map(|b| b.into()).collect();
-                HttpResponse::Ok().json(blockdevs)
-            }
-            Err(err) => HttpResponse::InternalServerError().body(format!("{err}")),
-        },
-        Err(_) => HttpResponse::BadRequest().body("Another provisioning operation is ongoing"),
-    }
+#[tracing::instrument(skip_all, fields(op_id = %op_id))]
+#[post("operation/storage/query_devices")]
+async fn get_storage_devs(
+    api_data: web::Data<ProvisionApiData>,
+    web::Query(OperationId { op_id }): web::Query<OperationId>,
+) -> impl Responder {
+    submit_operation(
+        op_id,
+        ProvisionJobParams::GetStorageDevices,
+        api_data.clone(),
+    )
+    .await
 }
 
-#[derive(Deserialize)]
-struct FormatStorageQuery {
-    name: PathBuf,
-}
-
-#[tracing::instrument(fields(request_id = %uuid::Uuid::new_v4()))]
 /// Formats a specific storage device.
-#[post("storage/format")]
+#[tracing::instrument(skip_all, fields(op_id = %op_id))]
+#[post("operation/storage/configure")]
 async fn format_storage(
-    provision_data: web::Data<Mutex<ProvisionApiData>>,
-    web::Query(FormatStorageQuery { name }): web::Query<FormatStorageQuery>,
+    api_data: web::Data<ProvisionApiData>,
+    web::Query(OperationId { op_id }): web::Query<OperationId>,
+    web::Json(BlockDeviceSpec { path }): web::Json<BlockDeviceSpec>,
 ) -> impl Responder {
-    match provision_data.try_lock() {
-        Ok(mut lock) => match lock.provision.configure_storage(&name).await {
-            Ok(()) => HttpResponse::Ok().body(""),
-            Err(err) => HttpResponse::InternalServerError().body(format!("{err}")),
-        },
-        Err(_) => HttpResponse::BadRequest().body("Another provisioning operation is ongoing"),
-    }
+    submit_operation(
+        op_id,
+        ProvisionJobParams::ConfigureStorage { device_path: path },
+        api_data,
+    )
+    .await
 }
 
-#[tracing::instrument(fields(request_id = %uuid::Uuid::new_v4()))]
 /// Configures the LEAP system.
-#[post("config")]
+#[tracing::instrument(skip_all, fields(op_id = %op_id))]
+#[post("operation/leap/configure")]
 async fn set_configuration(
-    provision_data: web::Data<Mutex<ProvisionApiData>>,
-    web::Json(config): web::Json<LeapConfig>,
+    api_data: web::Data<ProvisionApiData>,
+    web::Query(OperationId { op_id }): web::Query<OperationId>,
+    web::Json(leap_config): web::Json<LeapConfig>,
 ) -> impl Responder {
-    match provision_data.try_lock() {
-        Ok(mut lock) => match lock.provision.configure_leap(&config).await {
-            Ok(()) => HttpResponse::Ok().body(""),
-            Err(err) => HttpResponse::InternalServerError().body(format!("{err}")),
-        },
-        Err(_) => HttpResponse::BadRequest().body("Another provisioning operation is ongoing"),
-    }
+    submit_operation(
+        op_id,
+        ProvisionJobParams::ConfigureLeap { leap_config },
+        api_data,
+    )
+    .await
 }
 
-#[tracing::instrument(fields(request_id = %uuid::Uuid::new_v4()))]
 /// Completes the provisioning process.
-#[post("complete")]
+#[tracing::instrument(skip_all, fields(op_id = %op_id))]
+#[post("operation/finish")]
 async fn complete_provisioning(
-    provision_data: web::Data<Mutex<ProvisionApiData>>,
+    api_data: web::Data<ProvisionApiData>,
+    web::Query(OperationId { op_id }): web::Query<OperationId>,
 ) -> impl Responder {
-    match provision_data.try_lock() {
-        Ok(mut lock) => match lock.provision.finish().await {
-            Ok(()) => HttpResponse::Ok().body(""),
-            Err(err) => HttpResponse::InternalServerError().body(format!("{err}")),
-        },
-        Err(_) => HttpResponse::BadRequest().body("Another provisioning operation is ongoing"),
+    submit_operation(op_id, ProvisionJobParams::Finish, api_data).await
+}
+
+/// Returns the requested operation, if it exists.
+#[tracing::instrument(skip_all, fields(op_id = %op_id))]
+#[get("operation")]
+async fn query_operation(
+    api_data: web::Data<ProvisionApiData>,
+    web::Query(OperationId { op_id }): web::Query<OperationId>,
+) -> impl Responder {
+    let shared_state = api_data.shared_state.lock().unwrap();
+    let op = shared_state.operations.query_op(op_id).map(|op| op.into());
+    let found = op.is_some();
+
+    let response = leap_api::provision::operation::get::Response { op };
+    if found {
+        HttpResponse::Ok().json(response)
+    } else {
+        HttpResponse::NotFound().json(response)
     }
 }
 
-#[tracing::instrument(fields(request_id = %uuid::Uuid::new_v4()))]
+/// Returns all provisioning operations
+#[get("operation/current")]
+async fn current_operation(api_data: web::Data<ProvisionApiData>) -> impl Responder {
+    let shared_state = api_data.shared_state.lock().unwrap();
+    let op = shared_state.operations.current_op().map(|op| op.into());
+
+    let response = leap_api::provision::operation::current::get::Response { op };
+    HttpResponse::Ok().json(response)
+}
+
+/// Returns all provisioning operations
+#[get("operation/all")]
+async fn all_operations(api_data: web::Data<ProvisionApiData>) -> impl Responder {
+    let shared_state = api_data.shared_state.lock().unwrap();
+    let ops = shared_state
+        .operations
+        .all_ops()
+        .map(|op| op.into())
+        .collect();
+
+    let response = leap_api::provision::operation::all::get::Response { ops };
+    HttpResponse::Ok().json(response)
+}
+
 /// Returns the current provisioning status, rebooting the system. This request is not expected to
 /// return in the happy path.
+#[tracing::instrument(skip_all)]
 #[get("status")]
-async fn status(provision_data: web::Data<Mutex<ProvisionApiData>>) -> impl Responder {
-    match provision_data.try_lock() {
-        Ok(lock) => match lock.provision.status() {
-            Ok(status) => HttpResponse::Ok().json(status),
-            Err(err) => HttpResponse::InternalServerError().body(format!("{err}")),
-        },
-        Err(_) => HttpResponse::BadRequest().body("Another provisioning operation is ongoing"),
-    }
+async fn status(api_data: web::Data<ProvisionApiData>) -> impl Responder {
+    let status = api_data.shared_state.lock().unwrap().status;
+    HttpResponse::Ok().json(status)
 }

@@ -9,8 +9,8 @@ use crate::{
     utils,
 };
 
-impl From<&leap_api::provision::config::post::LeapConfig> for LeapConfig {
-    fn from(value: &leap_api::provision::config::post::LeapConfig) -> Self {
+impl From<&leap_api::types::LeapConfig> for LeapConfig {
+    fn from(value: &leap_api::types::LeapConfig) -> Self {
         let has_custom_endpoint = value.s3_config.endpoint_url.is_some();
         Self {
             debug: false,
@@ -55,7 +55,7 @@ impl From<&leap_api::provision::config::post::LeapConfig> for LeapConfig {
 /// and finally by checking connectivity to S3. The provision network configuration is restored
 /// before exiting. The configuration is only persisted if validation succeeds.
 pub async fn provision_configuration(
-    config: &leap_api::provision::config::post::LeapConfig,
+    config: &leap_api::types::LeapConfig,
 ) -> anyhow::Result<LeapConfig> {
     tracing::info!("Checking that the block device is mounted.");
     let blockdevs = super::storage::list_blockdevs().await?;

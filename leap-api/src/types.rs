@@ -1,7 +1,9 @@
 //! Common data types used by the APIs
 //!
+use jiff::Timestamp;
 use secrecy::{ExposeSecret, SecretString};
-use std::{fmt::Display, net::Ipv4Addr};
+use std::{fmt::Display, net::Ipv4Addr, path::PathBuf};
+use uuid::Uuid;
 
 pub fn serialize_secret_str<S>(data: &SecretString, serializer: S) -> Result<S::Ok, S::Error>
 where
@@ -142,8 +144,6 @@ pub struct LeapConfig {
     pub s3_config: S3Config,
 }
 
-pub type LeapConfigResult = std::result::Result<(), String>;
-
 // At this time we only support Ipv4.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct StaticIpConfig {
@@ -187,23 +187,22 @@ impl NetworkConfig {
     }
 }
 
-pub type NetworkConfigResult = std::result::Result<(), String>;
-
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ProvisionStatus {
     NetworkConfig,
+    #[default]
     StorageConfig,
     LeapConfig,
     Completed,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
 pub enum DeviceType {
     Disk,
     Partition,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
 pub struct BlockDevice {
     pub name: String,
     pub size: u64,
@@ -217,4 +216,77 @@ impl Display for DeviceType {
             DeviceType::Disk => write!(f, "disk"),
         }
     }
+}
+
+/// Specification to uniquely identify a block device.
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord,
+)]
+pub struct BlockDeviceSpec {
+    /// Path to the block device.
+    pub path: PathBuf,
+}
+
+/// Type of provisioning operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum OperationType {
+    /// The goal of the operation is to configure the storage of the LEAP node.
+    StorageConfiguration,
+    /// The goal of the operation is to obtain viable storage devices for the LEAP node.
+    StorageDevicesQuery,
+    /// The goal of the operation is to configure the network of the LEAP node.
+    NetworkConfiguration,
+    /// The goal of the operation is to configure LEAP-native parameters of the LEAP node.
+    LeapConfiguration,
+    /// The goal of the operation is to reboot the LEAP node to finish provisioning
+    FinishConfiguration,
+}
+
+/// Success or failure for a completed operation.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum OperationStatus {
+    /// The operation completed successfully.
+    Succeeded { data: serde_json::Value },
+    /// The operation failed to run to completion.
+    Failed {
+        /// The reason for the failure of the operation. Must be human-readable so
+        /// it can be shown to the user.
+        reason: String,
+    },
+}
+
+/// Completion state of the operation.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum OperationState {
+    /// The operation has been created and recorded, but is not yet started.
+    Recorded,
+    /// The operation is currently executing.
+    InProgress { start_time: Timestamp },
+    /// The operation has completed.
+    Completed {
+        start_time: Timestamp,
+        end_time: Timestamp,
+        status: OperationStatus,
+    },
+}
+
+/// A single operation, with its associated ID and type
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Operation {
+    /// The type of operation.
+    pub op_type: OperationType,
+    /// A unique identifier for the operation. The LEAP node never reuses identifiers.
+    pub op_id: Uuid,
+    /// The current completion state of the operation.
+    pub op_state: OperationState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OperationResponse {
+    pub op: Option<Operation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AllOperationsResponse {
+    pub ops: Vec<Operation>,
 }

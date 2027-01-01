@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.t4eq.leap.discovery'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.t4eq.leap.discovery'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
+}
+
+dependencies {
+    implementation 'org.jmdns:jmdns:3.6.5'
+    implementation 'org.slf4j:slf4j-nop:2.0.17'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:5.15.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

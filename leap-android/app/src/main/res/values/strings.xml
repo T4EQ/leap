@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LEAP</string>
+    <string name="nearby_devices">Nearby devices</string>
+    <string name="discovery_intro">Find LEAP devices on your local network.</string>
+    <string name="refresh">Refresh</string>
+    <string name="refresh_description">Refresh nearby devices</string>
+    <string name="network_discovery">LOCAL NETWORK</string>
+    <string name="searching">Searching for devices</string>
+    <string name="discovery_status">Discovery status</string>
+    <string name="discovery_ready">Ready to discover nearby devices.</string>
+    <string name="devices_label">DEVICES</string>
+    <plurals name="device_count">
+        <item quantity="one">%d device</item>
+        <item quantity="other">%d devices</item>
+    </plurals>
+    <string name="empty_search_title">Looking for LEAP devices…</string>
+    <string name="empty_title">No devices to show</string>
+    <string name="empty_search_body">Devices will appear here as they are discovered. Keep this screen open while searching.</string>
+    <string name="empty_body">Connect to the same local network as your LEAP devices, then refresh. Check the discovery status above for connection issues.</string>
+    <string name="hostname_label">HOSTNAME</string>
+    <string name="hostname_unavailable">Not advertised</string>
+    <string name="service_unnamed">Unnamed service</string>
+    <string name="addresses_label">IPv4 ADDRESSES · PORT %1$d</string>
+    <string name="addresses_unavailable">Waiting for an IPv4 address</string>
+    <string name="copy_address">Copy IP</string>
+    <string name="open_browser">Open</string>
+    <string name="copy_description">Copy IP address %1$s</string>
+    <string name="open_description">Open %1$s in your browser</string>
+    <string name="address_clip_label">LEAP IP address</string>
+    <string name="address_copied">IP address copied</string>
+    <string name="copy_failed">Could not copy the address</string>
+    <string name="browser_unavailable">No browser is available to open this device</string>
+    <string name="identity_notice">Devices advertise their own names and addresses. Their identity is not verified. Only open devices you trust.</string>
+</resources>

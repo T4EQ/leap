@@ -14,6 +14,8 @@ The `LEAP` system consists of:
 - A management API to initiate the download of video content from remote servers,
 as well as managing the local content available in LEAP.
 
+The companion [Android discovery app](leap-android/README.md) finds DNS-SD-enabled LEAP nodes on the local network and shows their hostnames and IP addresses.
+
 `LEAP` is designed to run in low power devices such as raspberry pi and similar SBCs, and is
 tailored such that it uses minimal resources during runtime. The default build targets
 a Raspberry Pi 4 with 1GiB of RAM.

@@ -13,7 +13,7 @@ mod user;
 pub use user::ApiData;
 
 #[cfg(feature = "provision")]
-pub use provision::{ProvisionApiData, ProvisionSharedState, provision_task};
+pub use provision::{ProvisionApiData, ProvisionBackend, ProvisionSharedState, provision_task};
 
 /// Returns the current build information.
 ///

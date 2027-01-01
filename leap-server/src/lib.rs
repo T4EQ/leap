@@ -113,9 +113,21 @@ pub async fn init_logging(logfile: Option<&Path>, debug: bool) {
 }
 
 #[cfg(feature = "provision")]
+pub use api::ProvisionBackend;
+
+#[cfg(feature = "provision")]
 pub async fn run_provisioning(listener: TcpListener) -> anyhow::Result<()> {
+    run_provisioning_with_backend(listener, provision::DynProvision::new().await?).await
+}
+
+/// Runs the provisioning server on top of `provision_sm`, which carries out the
+/// provisioning operations.
+#[cfg(feature = "provision")]
+pub async fn run_provisioning_with_backend(
+    listener: TcpListener,
+    provision_sm: impl ProvisionBackend + Send + 'static,
+) -> anyhow::Result<()> {
     const CAPACITY: usize = 16;
-    let provision_sm = provision::DynProvision::new().await?;
     let shared_state = Arc::new(Mutex::new(api::ProvisionSharedState::new()));
     let (tx, rx) = mpsc::channel(CAPACITY);
 

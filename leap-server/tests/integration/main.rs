@@ -2,4 +2,8 @@
 
 mod api;
 mod cfg;
+#[cfg(feature = "provision")]
+mod provision;
+#[cfg(feature = "provision")]
+mod provision_utils;
 mod utils;

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::provision::{BlockDevice, DynProvision};
 
+/// Carries out the provisioning operations requested through the provisioning API.
 #[async_trait::async_trait]
 pub trait ProvisionBackend {
     async fn list_blockdevs(&self) -> anyhow::Result<Vec<BlockDevice>>;

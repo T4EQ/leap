@@ -26,6 +26,7 @@ use operation::{OperationMap, OperationState, RegistrationError};
 use task::{ProvisionJob, ProvisionJobParams};
 
 pub use task::provision_task;
+pub use traits::ProvisionBackend;
 
 #[derive(Debug)]
 pub struct ProvisionSharedState {

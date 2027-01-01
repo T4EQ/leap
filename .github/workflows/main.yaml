@@ -51,7 +51,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
     - name: 'Install rust-toolchain.toml'
       run: rustup toolchain install
-    - uses: cargo-bins/cargo-binstall@54fa35e376506991df6471e594aa41db0fae679f # main
+    - uses: cargo-bins/cargo-binstall@dbda4874bf82bf1d680eaa76cd0b0887b6a38a6d # main
     - run: cargo binstall trunk
     - run: cargo br
 
@@ -62,7 +62,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
     - name: 'Install rust-toolchain.toml'
       run: rustup toolchain install
-    - uses: cargo-bins/cargo-binstall@54fa35e376506991df6471e594aa41db0fae679f # main
+    - uses: cargo-bins/cargo-binstall@dbda4874bf82bf1d680eaa76cd0b0887b6a38a6d # main
     - run: cargo binstall cargo-nextest
     - run: cargo binstall trunk
     - run: cargo frontend
@@ -97,7 +97,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
     - name: 'Install rust-toolchain.toml'
       run: rustup toolchain install
-    - uses: cargo-bins/cargo-binstall@54fa35e376506991df6471e594aa41db0fae679f # main
+    - uses: cargo-bins/cargo-binstall@dbda4874bf82bf1d680eaa76cd0b0887b6a38a6d # main
     - run: cargo binstall cargo-llvm-cov
     - run: cargo binstall trunk
     - run: cargo frontend

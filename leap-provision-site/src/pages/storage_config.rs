@@ -5,12 +5,13 @@
 //! - Select a device to be used for the LEAP installation.
 //! - Format the selected device, which will erase all its data.
 //!
-//! The component fetches device information from `/provision/storage/devices`
-//! and handles the formatting request at `/provision/storage/format`.
+//! The component lists the devices with a `/provision/operation/storage/query_devices`
+//! operation and formats the selected one with a `/provision/operation/storage/configure`
+//! operation.
 
-use crate::app::{Route, use_provision_redirect};
-use gloo_net::http::Request;
-use leap_api::provision::storage::devices::get::BlockDevice;
+use crate::app::{Route, redirect_to_status, use_provision_redirect};
+use crate::operation::{self, OperationError, Options};
+use leap_api::types::{BlockDevice, BlockDeviceSpec, OperationType};
 use wasm_bindgen_futures::spawn_local;
 use yew::prelude::*;
 use yew_router::prelude::*;
@@ -30,21 +31,45 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
-async fn fetch_devices() -> Option<Vec<BlockDevice>> {
-    let response = match Request::get("/provision/storage/devices").send().await {
-        Ok(r) => r,
-        Err(e) => {
-            log::error!("Failed to fetch storage devices: {e:?}");
-            return None;
-        }
-    };
-    match response.json::<Vec<BlockDevice>>().await {
-        Ok(devices) => Some(devices),
-        Err(e) => {
-            log::error!("Failed to parse storage devices: {e:?}");
-            None
+/// Listing and formatting devices wait until the operation completes.
+const STORAGE_OPERATION_OPTIONS: Options = Options { timeout: None };
+
+/// Lists the storage devices, following a listing that an earlier page load started if the
+/// device is still executing it.
+async fn fetch_devices() -> Result<Vec<BlockDevice>, OperationError> {
+    match operation::resume(
+        OperationType::StorageDevicesQuery,
+        &STORAGE_OPERATION_OPTIONS,
+        &|_| {},
+    )
+    .await
+    {
+        Some(result) => result,
+        None => {
+            operation::execute(
+                "/storage/query_devices",
+                None::<&()>,
+                &STORAGE_OPERATION_OPTIONS,
+                &|_| {},
+            )
+            .await
         }
     }
+}
+
+/// Reports the result of a storage configuration operation to the user.
+async fn handle_format_result(
+    result: Result<(), OperationError>,
+    formatting: UseStateHandle<bool>,
+    toast: UseStateHandle<Option<String>>,
+    navigator: Navigator,
+) {
+    match result {
+        Ok(()) => redirect_to_status(&navigator).await,
+        Err(OperationError::Failed(reason)) => toast.set(Some(format!("Format failed: {reason}"))),
+        Err(err) => toast.set(Some(err.to_string())),
+    }
+    formatting.set(false);
 }
 
 /// The component for configuring storage settings.
@@ -58,17 +83,46 @@ pub fn storage_config_page() -> Html {
     let formatting = use_state(|| false);
     let toast: UseStateHandle<Option<String>> = use_state(|| None);
 
+    let navigator = use_navigator().unwrap();
+
     {
         let devices = devices.clone();
         let selected = selected.clone();
-        use_effect_with(*refresh, move |_| {
+        let formatting = formatting.clone();
+        let toast = toast.clone();
+        let navigator = navigator.clone();
+        use_effect_with(*refresh, move |refresh| {
+            let first_load = *refresh == 0;
             devices.set(None);
             spawn_local(async move {
-                if let Some(fetched) = fetch_devices().await {
-                    if let Some(first) = fetched.first() {
-                        selected.set(first.name.clone());
+                // Follow a format that an earlier page load submitted before listing the
+                // devices, since the device only runs one operation at a time.
+                if first_load
+                    && let Some(result) = operation::resume(
+                        OperationType::StorageConfiguration,
+                        &STORAGE_OPERATION_OPTIONS,
+                        &|_| formatting.set(true),
+                    )
+                    .await
+                {
+                    let succeeded = result.is_ok();
+                    handle_format_result(result, formatting, toast.clone(), navigator).await;
+                    if succeeded {
+                        return;
                     }
-                    devices.set(Some(fetched));
+                }
+
+                match fetch_devices().await {
+                    Ok(fetched) => {
+                        if let Some(first) = fetched.first() {
+                            selected.set(first.name.clone());
+                        }
+                        devices.set(Some(fetched));
+                    }
+                    Err(err) => {
+                        log::error!("Failed to fetch storage devices: {err}");
+                        toast.set(Some(format!("Failed to list storage devices: {err}")));
+                    }
                 }
             });
             || ()
@@ -93,7 +147,6 @@ pub fn storage_config_page() -> Html {
         Callback::from(move |_| toast.set(None))
     };
 
-    let navigator = use_navigator().unwrap();
     let on_format = {
         let selected = selected.clone();
         let formatting = formatting.clone();
@@ -121,34 +174,17 @@ pub fn storage_config_page() -> Html {
             formatting.set(true);
 
             spawn_local(async move {
-                let url = format!("/provision/storage/format?name={selected_val}");
-                let response = match Request::post(&url).send().await {
-                    Ok(r) => r,
-                    Err(e) => {
-                        toast.set(Some(format!("Request failed: {e}")));
-                        formatting.set(false);
-                        return;
-                    }
+                let spec = BlockDeviceSpec {
+                    path: selected_val.into(),
                 };
-
-                if !response.ok() {
-                    let body = response.text().await.unwrap_or_default();
-                    toast.set(Some(if body.is_empty() {
-                        format!("Format failed ({})", response.status())
-                    } else {
-                        body
-                    }));
-                    formatting.set(false);
-                    return;
-                }
-
-                if let Ok(status_resp) = Request::get("/provision/status").send().await
-                    && let Ok(status) = status_resp.json::<leap_api::types::ProvisionStatus>().await
-                {
-                    navigator.replace(&Route::from(status));
-                }
-
-                formatting.set(false);
+                let result = operation::execute(
+                    "/storage/configure",
+                    Some(&spec),
+                    &STORAGE_OPERATION_OPTIONS,
+                    &|_| {},
+                )
+                .await;
+                handle_format_result(result, formatting, toast, navigator).await;
             });
         })
     };

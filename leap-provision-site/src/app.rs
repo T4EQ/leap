@@ -57,6 +57,29 @@ impl From<ProvisionStatus> for Route {
     }
 }
 
+/// Fetches the current provisioning status from `/provision/status`.
+async fn fetch_provision_status() -> Option<ProvisionStatus> {
+    let response = match Request::get("/provision/status").send().await {
+        Ok(r) => r,
+        Err(e) => {
+            log::error!("Failed to fetch provision status: {e:?}");
+            return None;
+        }
+    };
+    response
+        .json::<ProvisionStatus>()
+        .await
+        .inspect_err(|e| log::error!("Failed to parse provision status: {e:?}"))
+        .ok()
+}
+
+/// Navigates to the route that matches the current provisioning status.
+pub async fn redirect_to_status(navigator: &Navigator) {
+    if let Some(status) = fetch_provision_status().await {
+        navigator.replace(&Route::from(status));
+    }
+}
+
 /// A hook that synchronizes the current route with the provisioning status from the server.
 ///
 /// This hook fetches the current provisioning status from `/provision/status`
@@ -66,22 +89,10 @@ pub fn use_provision_redirect(current: Route) {
     let navigator = use_navigator().unwrap();
     use_effect_with((), move |_| {
         spawn_local(async move {
-            let response = match Request::get("/provision/status").send().await {
-                Ok(r) => r,
-                Err(e) => {
-                    log::error!("Failed to fetch provision status: {e:?}");
-                    return;
-                }
-            };
-            match response.json::<ProvisionStatus>().await {
-                Ok(status) => {
-                    let target = Route::from(status);
-                    if target != current {
-                        navigator.replace(&target);
-                    }
-                }
-                Err(e) => {
-                    log::error!("Failed to parse provision status: {e:?}");
+            if let Some(status) = fetch_provision_status().await {
+                let target = Route::from(status);
+                if target != current {
+                    navigator.replace(&target);
                 }
             }
         });

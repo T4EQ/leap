@@ -10,4 +10,5 @@ pub mod app;
 
 mod components;
 mod network;
+mod operation;
 mod pages;

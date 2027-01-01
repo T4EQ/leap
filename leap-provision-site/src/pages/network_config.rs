@@ -5,19 +5,19 @@
 //! - **Wireless settings**: SSID and password (if wireless is selected).
 //! - **IP configuration**: DHCP or Static IP (with IP, gateway, and netmask).
 //!
-//! When configured, the settings are sent to the server at `/provision/network`.
+//! When configured, the settings are sent to the server as a
+//! `/provision/operation/network/configure` operation.
 //! The component handles the asynchronous submission and manages the connection
 //! state during the device's reconfiguration and potential network switch.
 
-use crate::app::{Route, use_provision_redirect};
+use crate::app::{Route, redirect_to_status, use_provision_redirect};
 use crate::components::icons::{LockIcon, WifiIcon};
 use crate::components::qr_form::{QrData, QrForm};
 use crate::network::parse_wifi_qr_code_settings;
+use crate::operation::{self, OperationError, Options, Progress};
 
-use gloo_net::http::Request;
-use gloo_timers::future::sleep;
 use leap_api::types::{
-    IpConfig, NetworkConfig, ProvisionStatus, StaticIpConfig, WiredConfig, WirelessConfig,
+    IpConfig, NetworkConfig, OperationType, StaticIpConfig, WiredConfig, WirelessConfig,
 };
 use secrecy::{ExposeSecret, SecretString};
 use std::net::{AddrParseError, Ipv4Addr};
@@ -124,104 +124,88 @@ fn network_config_from_form(form: HtmlFormElement) -> Result<NetworkConfig, Netw
     })
 }
 
-/// Sends the network configuration to the server and follows the provisioning
-/// status until the device has either applied or rejected it.
+/// Limits how long the network configuration may take, including the time the device
+/// spends on the target network (up to 30 s to test it) and reconnecting to the browser.
+const NETWORK_OPERATION_OPTIONS: Options = Options {
+    timeout: Some(Duration::from_secs(90)),
+};
+
+fn progress_callback(state: UseStateHandle<NetworkState>) -> impl Fn(Progress) {
+    move |progress| {
+        state.set(match progress {
+            Progress::Unreachable => NetworkState::Reconnecting,
+            Progress::Submitting | Progress::Running => NetworkState::Submitting,
+        })
+    }
+}
+
+/// Reports the result of a network configuration operation to the user.
+async fn handle_network_configuration_result(
+    result: Result<(), OperationError>,
+    state: UseStateHandle<NetworkState>,
+    toast: UseStateHandle<Option<String>>,
+    navigator: Navigator,
+) {
+    match result {
+        Ok(()) => {
+            log::info!("Network configuration was successfully applied.");
+            redirect_to_status(&navigator).await;
+        }
+        Err(err) => {
+            log::error!("Failed to apply network config: {err}");
+            toast.set(Some(match err {
+                OperationError::Timeout => {
+                    "The device did not reconnect within the expected time. \
+                     Please verify the network settings and try again."
+                        .to_owned()
+                }
+                OperationError::Failed(reason) => {
+                    format!("Network configuration could not be applied: {reason}")
+                }
+                err => err.to_string(),
+            }));
+        }
+    }
+    state.set(NetworkState::Idle);
+}
+
+/// Sends the network configuration to the server and follows the operation until the
+/// device has either applied or rejected it.
 fn submit_network_configuration(
     net_config: NetworkConfig,
     state: UseStateHandle<NetworkState>,
     toast: UseStateHandle<Option<String>>,
     navigator: Navigator,
 ) {
-    state.set(NetworkState::Submitting);
-
     spawn_local(async move {
-        // TODO: Update how the request is handled today, which is brittle and attempts to infer
-        // that the device probably disconnected, but there's no guarantee that the device even
-        // got the request.
-        // The API between the frontend and the backend needs to be updated for this.
-        let request = match Request::post("/provision/network").json(&net_config) {
-            Ok(r) => r,
-            Err(e) => {
-                toast.set(Some(format!("Failed to serialize request: {e}")));
-                state.set(NetworkState::Idle);
-                return;
-            }
-        };
+        let result = operation::execute(
+            "/network/configure",
+            Some(&net_config),
+            &NETWORK_OPERATION_OPTIONS,
+            &progress_callback(state.clone()),
+        )
+        .await;
+        handle_network_configuration_result(result, state, toast, navigator).await;
+    });
+}
 
-        let response = match request.send().await {
-            Ok(r) => r,
-            Err(e) => {
-                // Connection dropped — the device is likely switching networks.
-                // Poll /provision/status until we can confirm the result.
-                log::warn!("POST /provision/network failed, waiting for the device: {e}");
-                state.set(NetworkState::Reconnecting);
-
-                // 45 polls × 2 s = 90 s, enough for the 30 s network test + reconnect.
-                let mut result_msg: Option<String> = None;
-                let mut navigated = false;
-                for _ in 0..45 {
-                    sleep(Duration::from_secs(2)).await;
-
-                    let Ok(resp) = Request::get("/provision/status").send().await else {
-                        log::warn!("GET /provision/status failed");
-                        continue;
-                    };
-
-                    let Ok(status) = resp.json::<ProvisionStatus>().await else {
-                        log::warn!(
-                            "GET /provision/status could not be read as `ProvisionStatus` JSON"
-                        );
-                        continue;
-                    };
-
-                    if status == ProvisionStatus::NetworkConfig {
-                        result_msg = Some(
-                            "Network configuration could not be applied. \
-                                Please check your settings and try again."
-                                .to_string(),
-                        );
-                    } else {
-                        log::info!("Network configuration was successfully applied.");
-                        navigator.replace(&Route::from(status));
-                        navigated = true;
-                    }
-                    break;
-                }
-
-                if !navigated {
-                    let result_msg = result_msg.unwrap_or_else(|| {
-                        "The device did not reconnect within the expected time. \
-                         Please verify the network settings and try again."
-                            .to_string()
-                    });
-                    log::error!("Failed to apply network config: {result_msg}");
-                    toast.set(Some(result_msg));
-                }
-                state.set(NetworkState::Idle);
-                return;
-            }
-        };
-
-        if !response.ok() {
-            let body = response.text().await.unwrap_or_default();
-            log::warn!("Network configuration failed: ({response:?}): {body}");
-            toast.set(Some(if body.is_empty() {
-                format!("Network configuration failed ({})", response.status())
-            } else {
-                body
-            }));
-            state.set(NetworkState::Idle);
-            return;
-        }
-
-        if let Ok(status_resp) = Request::get("/provision/status").send().await
-            && let Ok(status) = status_resp.json::<ProvisionStatus>().await
+/// Follows a network configuration that an earlier page load submitted, if the device is
+/// still executing it.
+fn resume_network_configuration(
+    state: UseStateHandle<NetworkState>,
+    toast: UseStateHandle<Option<String>>,
+    navigator: Navigator,
+) {
+    spawn_local(async move {
+        if let Some(result) = operation::resume(
+            OperationType::NetworkConfiguration,
+            &NETWORK_OPERATION_OPTIONS,
+            &progress_callback(state.clone()),
+        )
+        .await
         {
-            log::info!("Network configuration was successfully applied.");
-            navigator.replace(&Route::from(status));
+            handle_network_configuration_result(result, state, toast, navigator).await;
         }
-
-        state.set(NetworkState::Idle);
     });
 }
 
@@ -306,6 +290,13 @@ pub fn network_config_page() -> Html {
     let advanced_open = use_state(|| false);
     let navigator = use_navigator().unwrap();
 
+    {
+        let (state, toast, navigator) = (state.clone(), toast.clone(), navigator.clone());
+        use_effect_with((), move |_| {
+            resume_network_configuration(state, toast, navigator)
+        });
+    }
+
     // Callbacks
     let on_connection_change = on_connection_change_callback(connection_type.clone());
     let on_ip_mode_change = on_ip_mode_change_callback(ip_mode.clone());
@@ -332,7 +323,7 @@ pub fn network_config_page() -> Html {
                     {"✓ Your Wi-Fi settings are ready."}
                 </div>
             }
-            if wifi_cfg.is_some() || *advanced_open {
+            if wifi_cfg.is_some() || *advanced_open || *state != NetworkState::Idle {
                 <button type="submit" form="network-settings" class="btn-primary apply-settings" disabled={*state != NetworkState::Idle}>
                     if *state != NetworkState::Idle { {"Applying settings…"} } else { {"Apply settings"} }
                 </button>

@@ -19,6 +19,7 @@ secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+uuid = { workspace = true, features = ["js"] }
 wasm-bindgen-futures.workspace = true
 wasm-bindgen.workspace = true
 wasm-logger.workspace = true
@@ -29,6 +30,7 @@ web-sys = { workspace = true, features = [
     "Window",
     "File",
     "FileList",
+    "Performance",
 ] }
 yew-router.workspace = true
 yew.workspace = true

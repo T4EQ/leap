@@ -4,17 +4,17 @@
 //! - **Downloader settings**: Concurrent downloads, update intervals, and retry backoff parameters.
 //! - **S3 settings**: Bucket URI, access keys, endpoint URL, region, and path-style access.
 //!
-//! When configured, the settings are sent to the server at `/provision/config`.
+//! When configured, the settings are sent to the server as a
+//! `/provision/operation/leap/configure` operation.
 //! The component handles the asynchronous submission and manages the connection
 //! state during the device's reconfiguration and potential network switch.
 
-use crate::app::{Route, use_provision_redirect};
+use crate::app::{Route, redirect_to_status, use_provision_redirect};
 use crate::components::icons::{BookPlayIcon, LockIcon};
 use crate::components::qr_form::{QrData, QrForm};
+use crate::operation::{self, OperationError, Options, Progress};
 
-use gloo_net::http::Request;
-use gloo_timers::future::sleep;
-use leap_api::types::{DownloaderConfig, LeapConfig, ProvisionStatus, RetryParams, S3Config};
+use leap_api::types::{DownloaderConfig, LeapConfig, OperationType, RetryParams, S3Config};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -118,106 +118,88 @@ fn leap_config_from_form(form: HtmlFormElement) -> Result<LeapConfig, LeapConfig
     })
 }
 
-/// Sends the LEAP configuration to the server and follows the provisioning
-/// status until the device has either applied or rejected it.
+/// Limits how long the LEAP configuration may take, covering 30 s to activate the target
+/// network, 30 s of NTP sync, the S3 connectivity check and reconnecting to the browser.
+const LEAP_OPERATION_OPTIONS: Options = Options {
+    timeout: Some(Duration::from_secs(150)),
+};
+
+fn progress_callback(state: UseStateHandle<LeapConfigState>) -> impl Fn(Progress) {
+    move |progress| {
+        state.set(match progress {
+            Progress::Unreachable => LeapConfigState::Reconnecting,
+            Progress::Submitting | Progress::Running => LeapConfigState::Submitting,
+        })
+    }
+}
+
+/// Reports the result of a LEAP configuration operation to the user.
+async fn handle_leap_configuration_result(
+    result: Result<(), OperationError>,
+    state: UseStateHandle<LeapConfigState>,
+    toast: UseStateHandle<Option<String>>,
+    navigator: Navigator,
+) {
+    match result {
+        Ok(()) => {
+            log::info!("LEAP configuration was successfully applied.");
+            redirect_to_status(&navigator).await;
+        }
+        Err(err) => {
+            log::error!("Failed to apply LEAP config: {err}");
+            toast.set(Some(match err {
+                OperationError::Timeout => {
+                    "The device did not reconnect within the expected time. \
+                     Please verify the network and S3 settings and try again."
+                        .to_owned()
+                }
+                OperationError::Failed(reason) => {
+                    format!("LEAP configuration could not be applied: {reason}")
+                }
+                err => err.to_string(),
+            }));
+        }
+    }
+    state.set(LeapConfigState::Idle);
+}
+
+/// Sends the LEAP configuration to the server and follows the operation until the device
+/// has either applied or rejected it.
 fn submit_leap_configuration(
     config: LeapConfig,
     state: UseStateHandle<LeapConfigState>,
     toast: UseStateHandle<Option<String>>,
     navigator: Navigator,
 ) {
-    state.set(LeapConfigState::Submitting);
-
-    // TODO: Update how the request is handled today, which is brittle and attempts to infer
-    // that the device probably disconnected, but there's no guarantee that the device even
-    // got the request.
-    // The API between the frontend and the backend needs to be updated for this.
     spawn_local(async move {
-        let request = match Request::post("/provision/config").json(&config) {
-            Ok(r) => r,
-            Err(e) => {
-                toast.set(Some(format!("Failed to serialize request: {e}")));
-                state.set(LeapConfigState::Idle);
-                return;
-            }
-        };
+        let result = operation::execute(
+            "/leap/configure",
+            Some(&config),
+            &LEAP_OPERATION_OPTIONS,
+            &progress_callback(state.clone()),
+        )
+        .await;
+        handle_leap_configuration_result(result, state, toast, navigator).await;
+    });
+}
 
-        let response = match request.send().await {
-            Ok(r) => r,
-            Err(e) => {
-                // Connection dropped. The device is likely switching networks to test
-                // the S3 configuration (includes NTP sync, which may take extra time).
-                log::warn!("POST /provision/config failed, waiting for the device: {e}");
-                state.set(LeapConfigState::Reconnecting);
-
-                // 75 polls × 2 s = 150 s, covering 30 s network activate + 30 s NTP
-                // sync + S3 connectivity check + reconnect buffer.
-                let mut result_msg: Option<String> = None;
-                let mut navigated = false;
-                for _ in 0..75 {
-                    sleep(Duration::from_secs(2)).await;
-
-                    let Ok(resp) = Request::get("/provision/status").send().await else {
-                        log::warn!("GET /provision/status failed");
-                        continue;
-                    };
-
-                    let Ok(status) = resp.json::<ProvisionStatus>().await else {
-                        log::warn!(
-                            "GET /provision/status could not be read as `ProvisionStatus` JSON"
-                        );
-                        continue;
-                    };
-
-                    if status == ProvisionStatus::LeapConfig {
-                        result_msg = Some(
-                            "LEAP configuration could not be applied. \
-                                Please check your S3 settings and try again."
-                                .to_string(),
-                        );
-                    } else {
-                        log::info!("LEAP configuration was successfully applied.");
-                        navigator.replace(&Route::from(status));
-                        navigated = true;
-                    }
-                    break;
-                }
-
-                if !navigated {
-                    let result_msg = result_msg.unwrap_or_else(|| {
-                        "The device did not reconnect within the expected time. \
-                         Please verify the network and S3 settings and try again."
-                            .to_string()
-                    });
-                    log::error!("Failed to apply LEAP config: {result_msg}");
-                    toast.set(Some(result_msg));
-                }
-
-                state.set(LeapConfigState::Idle);
-                return;
-            }
-        };
-
-        if !response.ok() {
-            let body = response.text().await.unwrap_or_default();
-            log::warn!("LEAP configuration failed: ({response:?}): {body}");
-            toast.set(Some(if body.is_empty() {
-                format!("Configuration failed ({})", response.status())
-            } else {
-                body
-            }));
-            state.set(LeapConfigState::Idle);
-            return;
-        }
-
-        if let Ok(status_resp) = Request::get("/provision/status").send().await
-            && let Ok(status) = status_resp.json::<ProvisionStatus>().await
+/// Follows a LEAP configuration that an earlier page load submitted, if the device is
+/// still executing it.
+fn resume_leap_configuration(
+    state: UseStateHandle<LeapConfigState>,
+    toast: UseStateHandle<Option<String>>,
+    navigator: Navigator,
+) {
+    spawn_local(async move {
+        if let Some(result) = operation::resume(
+            OperationType::LeapConfiguration,
+            &LEAP_OPERATION_OPTIONS,
+            &progress_callback(state.clone()),
+        )
+        .await
         {
-            log::info!("LEAP configuration was successfully applied.");
-            navigator.replace(&Route::from(status));
+            handle_leap_configuration_result(result, state, toast, navigator).await;
         }
-
-        state.set(LeapConfigState::Idle);
     });
 }
 
@@ -290,6 +272,13 @@ pub fn leap_config_page() -> Html {
     let imported: UseStateHandle<(u64, Option<LeapConfigQr>)> = use_state(|| (0u64, None));
     let advanced_open = use_state(|| false);
 
+    {
+        let (state, toast, navigator) = (state.clone(), toast.clone(), navigator.clone());
+        use_effect_with((), move |_| {
+            resume_leap_configuration(state, toast, navigator)
+        });
+    }
+
     let on_dismiss_toast = on_dismiss_toast_callback(&toast);
     let on_configure = on_configure_callback(toast.clone(), state.clone(), navigator);
     let on_toggle_advanced_settings = on_toggle_advanced_settings_callback(advanced_open.clone());
@@ -317,7 +306,7 @@ pub fn leap_config_page() -> Html {
                     {"✓ Your LEAP settings are ready."}
                 </div>
             }
-            if leap_cfg.is_some() || *advanced_open {
+            if leap_cfg.is_some() || *advanced_open || *state != LeapConfigState::Idle {
                 <button type="submit"
                         form="content-settings"
                         class="btn-primary apply-settings"

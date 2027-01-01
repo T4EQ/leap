@@ -1,0 +1,5 @@
+[Service]
+Name=LEAP on %H
+Type=_http._tcp
+Port=80
+TxtText=path=/ product=leap

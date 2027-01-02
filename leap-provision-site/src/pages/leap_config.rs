@@ -31,7 +31,7 @@ enum LeapConfigError {
     UpdateInterval,
     #[error("Initial retry backoff must be a duration such as 1s or 5m")]
     InitialBackoff,
-    #[error("Backoff factor must be a number greater than 1")]
+    #[error("Backoff factor must be a finite number at least 1")]
     BackoffFactor,
     #[error("Maximum retry backoff must be a duration such as 1h or 30m")]
     MaxBackoff,
@@ -89,7 +89,7 @@ fn leap_config_from_form(form: HtmlFormElement) -> Result<LeapConfig, LeapConfig
     let backoff_factor = extract_form_value(FORM_ITEM_BACKOFF_FACTOR)
         .parse::<f64>()
         .ok()
-        .filter(|f| *f > 1.0)
+        .filter(|f| f.is_finite() && *f >= 1.0)
         .ok_or(LeapConfigError::BackoffFactor)?;
     let max_backoff = extract_duration(FORM_ITEM_MAX_BACKOFF, LeapConfigError::MaxBackoff)?;
     let bucket = extract_form_value(FORM_ITEM_BUCKET)
@@ -367,7 +367,7 @@ pub fn leap_config_page() -> Html {
                         <div class="form-field">
                             <label for={FORM_ITEM_BACKOFF_FACTOR}>{ "Backoff factor" }</label>
                             <input id={FORM_ITEM_BACKOFF_FACTOR} name={FORM_ITEM_BACKOFF_FACTOR}
-                                type="number" min="1.01" step="any" required=true
+                                type="number" min="1" step="any" required=true
                                 ~defaultValue={leap_cfg.map_or(2.0, |v| v.config.downloader_config.retry_params.backoff_factor)} />
                         </div>
                         <div class="form-field">

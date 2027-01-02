@@ -32,6 +32,25 @@ storage. The system SD card remains read-only to increase the lifetime of the ca
 - **Configure LEAP Options**: Set LEAP-specific parameters, such as the remote S3 server bucket and 
 retry parameters.
 
+### Generate provisioning QR codes
+
+The standalone `leap-qr-site` frontend generates WiFi QR codes from an SSID and
+password, and version-1 LEAP configuration QR codes from all S3 and downloader
+settings. An empty WiFi password creates an open-network code. Generation runs
+entirely in the browser without a backend or credential storage.
+
+The home page explains how to use the codes during device setup and links to the
+WiFi generator at `/wifi` and the LEAP configuration generator at `/leap`.
+
+Run `trunk serve` from `leap-qr-site` inside the development environment, or build
+the static site with `trunk build --release`. Nix users can build the standalone
+package with `nix build .#leap-qr-site`; its static files are under `result/dist`.
+Static hosting must serve `index.html` for application routes such as `/leap`.
+
+Both QR types can be downloaded as PNG for importing into the provisioning site,
+or SVG for printing. The codes contain credentials and must be kept private.
+Editing any setting clears the previous QR code to avoid exporting stale settings.
+
 ## Getting started
 
 Clone the repository with:
@@ -49,6 +68,7 @@ The layout of this directory is as follows:
 ├── leap-api            -> A library crate containing data types that are shared between frontend and backend.
 ├── leap-linux          -> The full Linux image build definition using Buildroot and Nix.
 ├── leap-provision-site -> The web-based configuration interface crate used during provisioning.
+├── leap-qr-site        -> The standalone WiFi and LEAP configuration QR generator, built using Yew.
 ├── leap-server         -> The main web server application crate, build using actix-web.
 ├── leap-site           -> The frontend application crate, built using Yew. It is built as a wasm application and embedded into the leap-server binary.
 │   ├── index.html      -> The entrypoint of the single-page web application. The body tag is populated from the Yew app.

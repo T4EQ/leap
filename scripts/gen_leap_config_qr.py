@@ -18,6 +18,7 @@ When `json` is given the payload is written unmodified.
 
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -99,8 +100,8 @@ def parse_args() -> argparse.Namespace:
 
     if args.concurrent_downloads < 1:
         parser.error("--concurrent-downloads must be a positive integer")
-    if args.backoff_factor <= 1.0:
-        parser.error("--backoff-factor must be greater than 1")
+    if not math.isfinite(args.backoff_factor) or args.backoff_factor < 1.0:
+        parser.error("--backoff-factor must be a finite number at least 1")
 
     return args
 

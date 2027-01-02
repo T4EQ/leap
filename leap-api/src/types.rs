@@ -86,8 +86,8 @@ pub struct RetryParams {
     #[serde(with = "jiff::fmt::serde::unsigned_duration::friendly::compact::required")]
     pub initial_backoff: std::time::Duration,
 
-    /// The adjustement factor for the backoff after a failure. Must be larger than 1 so that
-    /// the backoff actually grows exponentially
+    /// Multiplier for the backoff after a failure. Must be finite and at least 1.
+    /// A value of 1 keeps the delay fixed; larger values grow it exponentially.
     pub backoff_factor: f64,
 
     /// The maximum backoff time after a download failure.

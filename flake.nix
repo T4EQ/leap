@@ -19,6 +19,7 @@
         imports = [
           ./leap-site
           ./leap-provision-site
+          ./leap-qr-site
           ./leap-server
           ./leap-linux
           ./pkgs

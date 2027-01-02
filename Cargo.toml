@@ -5,6 +5,7 @@ members = [
     "leap-server",
     "leap-api",
     "leap-provision-site",
+    "leap-qr-site",
     "xtask",
 ]
 
